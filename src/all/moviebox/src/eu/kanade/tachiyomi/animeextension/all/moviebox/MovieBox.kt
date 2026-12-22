@@ -1225,7 +1225,60 @@ abstract class MovieBox :
             }
         }
 
-        // 3. Fallback to resourceDetectors
+        // 3. Fallback to TV BFF play-info which returns full-length resources
+        if (videos.isEmpty()) {
+            val tvUrl = "https://tv.aoneroom.com/wefeed-tv-bff/subject/play-info/v2?subjectId=$sid&se=$se&ep=$ep&vipLevel=1&host=tv.aoneroom.com"
+            try {
+                val req = GET(tvUrl, getApiHeaders(tvUrl, isPlayback = true))
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val respBody = resp.body.string().trim()
+                        if (respBody.startsWith("{")) {
+                            val dataObj = json.parseToJsonElement(respBody).obj?.get("data")?.obj
+                            val internalSubs = parseCaptionTracks(dataObj)
+                            dataObj?.get("resources")?.arr?.forEach { resEl ->
+                                val obj = resEl.obj ?: return@forEach
+                                val link = obj["url"]?.str ?: return@forEach
+                                if (link.isBlank() || link.startsWith("magnet:") ||
+                                    link.contains("b164fbfb43477929") ||
+                                    link.contains("macdn.aoneroom.com/other/")
+                                ) {
+                                    return@forEach
+                                }
+                                val resLabel = obj["resolution"]?.str?.takeIf { it.isNotBlank() } ?: "Auto"
+                                val resInt = resLabel.filter { it.isDigit() }.toIntOrNull()
+                                val codec = obj["codec"]?.str?.uppercase()
+                                val isDash = link.endsWith(".mpd") || link.contains("/dash/")
+                                if (isDash && !enableDash) return@forEach
+                                val formatTag = when {
+                                    !codec.isNullOrBlank() -> "$codec ${if (isDash) "DASH" else "MP4"}"
+                                    isDash -> "DASH"
+                                    else -> "MP4"
+                                }
+                                val langSuffix = getLangSuffix(lang)
+                                val headers = Headers.Builder()
+                                    .add("User-Agent", movieboxAppUa)
+                                    .build()
+                                val subtitleTracks = (internalSubs + parseCaptionTracks(obj)).distinctBy { it.url }
+                                videos.add(
+                                    Video(
+                                        videoUrl = link,
+                                        videoTitle = "$resLabel ($formatTag$langSuffix)",
+                                        headers = headers,
+                                        resolution = resInt,
+                                        subtitleTracks = subtitleTracks,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // Ignore and fall through to detector fallback
+            }
+        }
+
+        // 4. Fallback to resourceDetectors
         if (videos.isEmpty()) {
             videos.addAll(fetchDetectorFallbackVideos(sid, lang))
         }
