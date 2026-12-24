@@ -6,8 +6,8 @@ plugins {
 
 yuzono {
     name = "Anikage"
-    versionCode = 12
-    contentWarning = ContentWarning.SAFE
+    versionCode = 13
+    contentWarning = ContentWarning.MIXED
     libVersion = "16"
 
     source {
@@ -18,6 +18,4 @@ yuzono {
 
 dependencies {
     implementation(project(":lib:playlistutils"))
-    implementation(project(":lib:m3u8server"))
-    implementation(project(":lib:universalextractor"))
 }

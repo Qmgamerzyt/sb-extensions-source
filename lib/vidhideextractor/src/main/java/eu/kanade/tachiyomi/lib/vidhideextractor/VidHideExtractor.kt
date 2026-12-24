@@ -1,12 +1,12 @@
 package eu.kanade.tachiyomi.lib.vidhideextractor
 
+import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
-import eu.kanade.tachiyomi.lib.unpacker.autoUnpacker
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.network.awaitSuccess
+import eu.kanade.tachiyomi.lib.unpacker.autoUnpacker
 import keiyoushi.utils.UrlUtils
 import keiyoushi.utils.decodeHex
 import keiyoushi.utils.parallelCatchingFlatMap
@@ -14,12 +14,14 @@ import keiyoushi.utils.parseAs
 import keiyoushi.utils.toHex
 import keiyoushi.utils.useAsJsoup
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.SerialName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okhttp3.Headers
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -89,21 +91,26 @@ class VidHideExtractor(private val client: OkHttpClient, private val headers: He
             .build()
 
         val token = aes(Cipher.ENCRYPT_MODE, host, slug.toByteArray()).toHex()
-        val tracking = client.newCall(GET("$origin/api/stream/tracking?c=$token&transport=body", apiHeaders))
-            .await()
-            .use { if (it.isSuccessful) it.header("x-tracking") else null }
-            ?: return emptyList()
-        val stream = aes(Cipher.DECRYPT_MODE, host, tracking.decodeHex())
-            .toString(Charsets.UTF_8)
-            .parseAs<TrackingDto>()
-            .stream
+        val stream = try {
+            val tracking = client.newCall(GET("$origin/api/stream/tracking?c=$token&transport=body", apiHeaders))
+                .await()
+                .use { if (it.isSuccessful) it.header("x-tracking") else null }
+                ?: return emptyList()
+            aes(Cipher.DECRYPT_MODE, host, tracking.decodeHex())
+                .toString(Charsets.UTF_8)
+                .parseAs<TrackingDto>()
+                .stream
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return emptyList()
+        }
 
-        val sources = if (stream.prefer == "hls") {
-            listOf("hls" to stream.hls, "tiktok" to stream.tiktok, "tiktok_alt" to stream.tiktokAlt, "direct" to stream.direct)
-        } else {
-            listOf("tiktok" to stream.tiktok, "tiktok_alt" to stream.tiktokAlt, "hls" to stream.hls, "direct" to stream.direct)
-        }.mapNotNull { (kind, url) -> url?.takeIf(String::isNotBlank)?.let { kind to it } }
-            .distinctBy { it.second }
+        // The `tiktok` and `tiktok_alt` playlists serve MPEG-TS segments behind an image header,
+        // which the app's player can't read, so only the plain sources are kept
+        val hlsUrl = stream.hls?.takeIf(String::isNotBlank)
+        val directUrl = stream.direct?.takeIf { it.toHttpUrlOrNull() != null && it != hlsUrl }
+        if (hlsUrl == null && directUrl == null) return emptyList()
 
         val subtitleList = try {
             client.newCall(GET("$origin/api/stream?s=$slug", apiHeaders)).await()
@@ -120,14 +127,36 @@ class VidHideExtractor(private val client: OkHttpClient, private val headers: He
             emptyList()
         }
 
-        return sources.parallelCatchingFlatMap { (kind, videoUrl) ->
-            playlistUtils.extractFromHls(
-                videoUrl,
-                referer = "$origin/",
-                videoNameGen = { quality -> videoNameGen("$quality ($kind)") },
-                subtitleList = subtitleList,
+        val referer = "$origin/"
+        val hlsVideos = hlsUrl?.let { url ->
+            try {
+                // The playlist is fetched with blocking calls
+                withContext(Dispatchers.IO) {
+                    playlistUtils.extractFromHls(
+                        url,
+                        referer = referer,
+                        videoNameGen = { quality -> videoNameGen("$quality (hls)") },
+                        subtitleList = subtitleList,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }.orEmpty()
+        // A direct file is played as is: fetching it here, as for a playlist, would download the video
+        val directVideos = directUrl?.let { url ->
+            listOf(
+                Video(
+                    videoUrl = url,
+                    videoTitle = videoNameGen("Direct"),
+                    headers = playlistUtils.generateMasterHeaders(headers, referer),
+                    subtitleTracks = subtitleList,
+                ),
             )
-        }
+        }.orEmpty()
+        return hlsVideos + directVideos
     }
 
     // The player derives the key from fixed code points, which fill the whole key, and the IV
@@ -164,9 +193,6 @@ class VidHideExtractor(private val client: OkHttpClient, private val headers: He
 
     @Serializable
     private class StreamDto(
-        val prefer: String? = null,
-        val tiktok: String? = null,
-        @SerialName("tiktok_alt") val tiktokAlt: String? = null,
         val hls: String? = null,
         val direct: String? = null,
     )

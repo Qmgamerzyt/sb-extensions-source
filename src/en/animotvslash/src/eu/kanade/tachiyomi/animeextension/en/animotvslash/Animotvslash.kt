@@ -61,7 +61,7 @@ abstract class Animotvslash :
     private val streamWishExtractor by lazy { StreamWishExtractor(client, headers) }
     private val filemoonExtractor by lazy { FilemoonExtractor(client) }
     private val vidHideExtractor by lazy { VidHideExtractor(client, headers) }
-    private val vidaraExtractor by lazy { VidaraExtractor(client) }
+    private val vidaraExtractor by lazy { VidaraExtractor(client, headers) }
 
     override fun headersBuilder() = super.headersBuilder()
         .add("Referer", "$baseUrl/")
@@ -415,7 +415,7 @@ abstract class Animotvslash :
 
                     embedUrl.contains("vidara") -> {
                         videoList.addAll(
-                            vidaraExtractor.videosFromUrl(embedUrl, "$audioType - "),
+                            vidaraExtractor.videosFromUrl(embedUrl) { quality -> "$audioType - Vidara:$quality" },
                         )
                     }
 

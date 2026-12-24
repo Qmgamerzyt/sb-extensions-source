@@ -3,18 +3,19 @@ package eu.kanade.tachiyomi.lib.streamlareextractor
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
-import okhttp3.MediaType.Companion.toMediaType
+import keiyoushi.utils.toJsonRequestBody
 import okhttp3.OkHttpClient
-import okhttp3.RequestBody.Companion.toRequestBody
 
 class StreamlareExtractor(private val client: OkHttpClient) {
+    // Retain the legacy Video constructor for extensions targeting lib 14.
+    @Suppress("DEPRECATION")
     fun videosFromUrl(url: String, prefix: String = "", suffix: String = ""): List<Video> {
         val id = url.split("/").last()
         val playlist = client.newCall(
             POST(
                 "https://slwatch.co/api/video/stream/get",
                 body = "{\"id\":\"$id\"}"
-                    .toRequestBody("application/json".toMediaType()),
+                    .toJsonRequestBody(),
             ),
         ).execute().body.string()
 
@@ -30,7 +31,6 @@ class StreamlareExtractor(private val client: OkHttpClient) {
                     when {
                         !urlPart.startsWith("http") ->
                             masterPlaylistUrl.substringBefore("master.m3u8") + urlPart
-
                         else -> urlPart
                     }
                 }
@@ -43,7 +43,7 @@ class StreamlareExtractor(private val client: OkHttpClient) {
                 val apiUrl = it.substringAfter("\"file\":\"").substringBefore("\",")
                     .replace("\\", "")
                 val response = client.newCall(POST(apiUrl)).execute()
-                val videoUrl = response.header("Location") ?: response.header("Content-Location") ?: url
+                val videoUrl = response.request.url.toString()
                 Video(videoUrl = videoUrl, videoTitle = buildQuality(quality, prefix, suffix))
             }
         }

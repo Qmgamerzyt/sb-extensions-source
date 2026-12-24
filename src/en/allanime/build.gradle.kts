@@ -5,14 +5,15 @@ plugins {
 }
 
 yuzono {
-    name = "AllAnime"
-    versionCode = 68
-    contentWarning = ContentWarning.SAFE
+    name = "MKissa"
+    versionCode = 82
+    contentWarning = ContentWarning.MIXED
     libVersion = "16"
 
     source {
         lang = "en"
-        baseUrl = "https://youtu-chan.com"
+        id = 4709139914729853090L
+        baseUrl = "https://mkissa.to/anime"
     }
 }
 

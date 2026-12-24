@@ -106,7 +106,7 @@ class TwoDHiveExtractors(
     }
 
     // ======================== BabaStream Resolver ========================
-    fun extractBabaStream(malId: String, epNum: String, type: String): List<Video> {
+    suspend fun extractBabaStream(malId: String, epNum: String, type: String): List<Video> {
         val embedUrl = "https://babastream.top/embed/$malId/$epNum/$type"
         val embedHeaders = headers.newBuilder()
             .set("Referer", "https://2dhive.com/")

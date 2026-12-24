@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.lib.gogostreamextractor
 
 import android.util.Base64
-import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
+import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.util.asJsoup
 import kotlinx.serialization.json.Json
@@ -65,7 +65,6 @@ class GogoStreamExtractor(private val client: OkHttpClient) {
                 val playlistUrl = sourceList.first().file
                 playlistUtils.extractFromHls(playlistUrl, serverUrl, videoNameGen = { qualityPrefix + it })
             }
-
             else -> {
                 val headers = Headers.headersOf("Referer", serverUrl)
                 sourceList.map { video ->

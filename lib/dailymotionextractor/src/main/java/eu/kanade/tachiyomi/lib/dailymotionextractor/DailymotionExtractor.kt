@@ -1,30 +1,27 @@
 package eu.kanade.tachiyomi.lib.dailymotionextractor
 
+import aniyomi.lib.hlsdash.HlsDashServer
+import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import keiyoushi.utils.parseAs
+import keiyoushi.utils.toJsonRequestBody
 import okhttp3.FormBody
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.RequestBody.Companion.toRequestBody
 
 class DailymotionExtractor(private val client: OkHttpClient, private val headers: Headers) {
 
     companion object {
         private const val DAILYMOTION_URL = "https://www.dailymotion.com"
         private const val GRAPHQL_URL = "https://graphql.api.dailymotion.com"
-        private val TS_REGEX = Regex(""""ts"\s*:\s*(\d+)""")
-        private val V1ST_REGEX = Regex(""""v1st"\s*:\s*"([^"]+)"""")
-        private val DMVK_REGEX = Regex(""""dmvk"\s*:\s*"([^"]+)"""")
     }
 
     private fun headersBuilder(block: Headers.Builder.() -> Unit = {}) = headers.newBuilder()
-        .set("Accept", "*/*")
+        .add("Accept", "*/*")
         .set("Referer", "$DAILYMOTION_URL/")
         .set("Origin", DAILYMOTION_URL)
         .apply { block() }
@@ -33,25 +30,24 @@ class DailymotionExtractor(private val client: OkHttpClient, private val headers
     private val playlistUtils by lazy { PlaylistUtils(client, headers) }
 
     fun videosFromUrl(url: String, prefix: String = "Dailymotion - ", baseUrl: String = "", password: String? = null): List<Video> {
-        val htmlString = client.newCall(GET(url, headersBuilder())).execute().body.string()
+        val htmlString = client.newCall(GET(url)).execute().body.string()
 
-        val ts = TS_REGEX.find(htmlString)?.groupValues?.get(1) ?: ""
-        val v1st = V1ST_REGEX.find(htmlString)?.groupValues?.get(1) ?: ""
+        val internalData = htmlString.substringAfter("\"dmInternalData\":").substringBefore("</script>")
+        val ts = internalData.substringAfter("\"ts\":").substringBefore(",")
+        val v1st = internalData.substringAfter("\"v1st\":\"").substringBefore("\",")
 
         val videoQuery = url.toHttpUrl().run {
             queryParameter("video") ?: pathSegments.last()
         }
 
         val jsonUrl = "$DAILYMOTION_URL/player/metadata/video/$videoQuery?locale=en-US&dmV1st=$v1st&dmTs=$ts&is_native_app=0"
-        val parsed = client.newCall(GET(jsonUrl, headersBuilder())).execute().parseAs<DailyQuality>()
+        val parsed = client.newCall(GET(jsonUrl)).execute().parseAs<DailyQuality>()
 
         return when {
-            parsed.qualities != null && parsed.error == null -> videosFromDailyResponse(parsed, prefix, ts, v1st)
-
+            parsed.qualities != null && parsed.error == null -> videosFromDailyResponse(parsed, prefix)
             parsed.error?.type == "password_protected" && parsed.id != null -> {
                 videosFromProtectedUrl(url, prefix, parsed.id, htmlString, ts, v1st, baseUrl, password)
             }
-
             else -> emptyList()
         }
     }
@@ -86,7 +82,7 @@ class DailymotionExtractor(private val client: OkHttpClient, private val headers
         val idUrl = "$GRAPHQL_URL/"
         val idHeaders = headersBuilder {
             set("Accept", "application/json, text/plain, */*")
-            set("Authorization", "${tokenParsed.token_type} ${tokenParsed.access_token}")
+            add("Authorization", "${tokenParsed.tokenType} ${tokenParsed.accessToken}")
         }
 
         val idData = """
@@ -97,31 +93,25 @@ class DailymotionExtractor(private val client: OkHttpClient, private val headers
                   "password":"$password"
                }
             }
-        """.trimIndent().toRequestBody("application/json".toMediaType())
+        """.trimIndent().toJsonRequestBody()
 
         val idResponse = client.newCall(POST(idUrl, idHeaders, idData)).execute()
         val idParsed = idResponse.parseAs<ProtectedResponse>().data.video
 
-        val dmvk = DMVK_REGEX.find(htmlString)?.groupValues?.get(1) ?: ""
+        val dmvk = htmlString.substringAfter("\"dmvk\":\"").substringBefore('"')
         val getVideoIdUrl = "$DAILYMOTION_URL/player/metadata/video/${idParsed.xid}?embedder=${"$baseUrl/"}&locale=en-US&dmV1st=$v1st&dmTs=$ts&is_native_app=0"
         val getVideoIdHeaders = headersBuilder {
-            set("Cookie", "dmvk=$dmvk; ts=$ts; v1st=$v1st; usprivacy=1---; client_token=${tokenParsed.access_token}")
+            add("Cookie", "dmvk=$dmvk; ts=$ts; v1st=$v1st; usprivacy=1---; client_token=${tokenParsed.accessToken}")
             set("Referer", url)
         }
 
         val parsed = client.newCall(GET(getVideoIdUrl, getVideoIdHeaders)).execute()
             .parseAs<DailyQuality>()
 
-        return videosFromDailyResponse(parsed, prefix, ts, v1st, getVideoIdHeaders)
+        return videosFromDailyResponse(parsed, prefix, getVideoIdHeaders)
     }
 
-    private fun videosFromDailyResponse(
-        parsed: DailyQuality,
-        prefix: String,
-        ts: String,
-        v1st: String,
-        fetchHeaders: Headers? = null,
-    ): List<Video> {
+    private fun videosFromDailyResponse(parsed: DailyQuality, prefix: String, playlistHeaders: Headers? = null): List<Video> {
         val masterUrl = parsed.qualities?.auto?.firstOrNull()?.url
             ?: return emptyList()
 
@@ -129,29 +119,48 @@ class DailymotionExtractor(private val client: OkHttpClient, private val headers
             Track(it.urls.first(), it.label)
         } ?: emptyList()
 
-        // The master M3U8 URL has a short-lived sec= signed token.
-        // Fetch and parse the master NOW (server-side) so we can extract the
-        // long-lived variant and audio playlist URLs from vod3.cf.dmcdn.net,
-        // which are accessible without any special headers or cookies.
-        //
-        // NOTE: do NOT expose the master URL itself as an "Auto/Adaptive"
-        // Video entry — the in-app player would run ABR and oscillate between
-        // the 1080p rendition (6+ Mbps) and lower ones on throttled mobile
-        // links, which users experience as rhythmic freezing. Fixed-quality
-        // variant entries let the player sustain a single bitrate instead.
-        val masterHeaders = (fetchHeaders?.newBuilder() ?: headers.newBuilder())
-            .set("Accept", "*/*")
-            .set("Referer", "$DAILYMOTION_URL/")
-            .set("Cookie", "ts=$ts; v1st=$v1st")
-            .build()
+        val masterHeaders = playlistHeaders ?: headersBuilder()
 
-        return playlistUtils.extractFromHls(
-            playlistUrl = masterUrl,
+        val videos = playlistUtils.extractFromHls(
+            masterUrl,
             masterHeadersGen = { _, _ -> masterHeaders },
-            // Variant/audio URLs at vod3.cf.dmcdn.net need no special auth
-            videoHeadersGen = { _, _, _ -> headers },
+            videoHeadersGen = { _, _, _ -> masterHeaders },
             subtitleList = subtitleList,
             videoNameGen = { "$prefix$it" },
         )
+
+        // Newer uploads are fMP4 HLS with audio in separate `#EXT-X-MEDIA:TYPE=AUDIO` renditions.
+        // Serve each video/audio pair as DASH, keeping the default audio first and all renditions selectable.
+        if (parsed.isFmp4) {
+            return videos.flatMap { video ->
+                // Without a separate audio rendition, keep HLS so any embedded audio is preserved.
+                if (video.audioTracks.isEmpty()) return@flatMap listOf(video)
+
+                val audios = video.audioTracks
+                audios.map { audio ->
+                    val dashUrl = HlsDashServer.register(client, masterHeaders, video.videoUrl, audio.url)
+                    Video(
+                        videoUrl = dashUrl,
+                        videoTitle = video.videoTitle + if (audios.size > 1) " - ${audio.lang}" else "",
+                        headers = masterHeaders,
+                        subtitleTracks = video.subtitleTracks,
+                    )
+                }
+            }
+        }
+
+        // Otherwise offer the master playlist first so the player resolves any audio group itself
+        // instead of relying on external audio tracks.
+        val firstVideo = videos.firstOrNull() ?: return videos
+        if (firstVideo.audioTracks.isEmpty()) return videos
+
+        val autoVideo = Video(
+            url = masterUrl,
+            quality = "${prefix}Auto",
+            videoUrl = masterUrl,
+            headers = masterHeaders,
+            subtitleTracks = firstVideo.subtitleTracks,
+        )
+        return listOf(autoVideo) + videos
     }
 }

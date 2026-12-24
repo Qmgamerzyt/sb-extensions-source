@@ -9,6 +9,8 @@ import java.net.URI
 
 class DoodExtractor(private val client: OkHttpClient) {
 
+    // Retain the legacy Video constructor for extensions targeting lib 14.
+    @Suppress("DEPRECATION")
     fun videoFromUrl(
         url: String,
         prefix: String? = null,
@@ -78,8 +80,8 @@ class DoodExtractor(private val client: OkHttpClient) {
     }
 
     // Método para obtener headers personalizados
-    private fun doodHeaders(host: String) = Headers.Builder().apply {
+    private fun doodHeaders(baseUrl: String) = Headers.Builder().apply {
         add("User-Agent", "Aniyomi")
-        add("Referer", "https://$host/")
+        add("Referer", "$baseUrl/")
     }.build()
 }

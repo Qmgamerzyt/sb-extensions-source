@@ -107,19 +107,3 @@ class PlaylistTrack(
     val file: String? = null,
     val label: String? = null,
 )
-
-@Serializable
-class NewTvCheckResponse(
-    val token_hash: String? = null,
-)
-
-@Serializable
-class NewTvOtpResponse(
-    val usertoken: String? = null,
-)
-
-@Serializable
-class NewTvPlayerResponse(
-    val video_link: String? = null,
-    val referer: String? = null,
-)
