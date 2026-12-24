@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.lib.vidaraextractor
 
-import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import keiyoushi.network.get
 import keiyoushi.network.post
 import keiyoushi.utils.parseAs

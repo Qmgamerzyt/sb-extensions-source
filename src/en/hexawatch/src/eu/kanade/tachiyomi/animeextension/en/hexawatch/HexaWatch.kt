@@ -5,7 +5,6 @@ import android.text.InputType
 import android.util.Base64
 import androidx.preference.PreferenceScreen
 import aniyomi.lib.hlsdash.HlsDashServer
-import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
@@ -14,6 +13,7 @@ import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.awaitSuccess
 import keiyoushi.annotation.Source
@@ -439,10 +439,12 @@ abstract class HexaWatch :
                     if (body.isBlank()) throw Exception("The site returned an empty source response")
                     return decryptSources(body, key)
                 }
+
                 code == 403 && capToken != null && "captcha_required" in body -> {
                     capTokenProvider.invalidate(capToken)
                     if (attempt < CAPTCHA_ATTEMPTS) capToken = capTokenProvider.getToken()
                 }
+
                 else -> throw Exception("HTTP error $code")
             }
         }
@@ -531,8 +533,10 @@ abstract class HexaWatch :
         return when {
             // Some servers list images as segments, most of them 1x1 placeholders. FFmpeg can't play those.
             segment.isImage() -> null
+
             // Single-rendition playlists carry no resolution, so read it from the segment.
             videoTitle == "Video" -> copy(videoTitle = segment.quality() ?: videoTitle)
+
             else -> this
         }
     }

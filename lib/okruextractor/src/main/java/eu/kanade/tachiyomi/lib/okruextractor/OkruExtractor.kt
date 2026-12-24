@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.lib.okruextractor
 
-import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import keiyoushi.utils.get
 import keiyoushi.utils.useAsJsoup
 import okhttp3.Headers
@@ -35,10 +35,12 @@ class OkruExtractor(private val client: OkHttpClient, private val headers: Heade
                 val playlistUrl = videoString.extractLink("ondemandHls")
                 playlistUtils.extractFromHls(playlistUrl, videoNameGen = { "Okru:$it".addPrefix(prefix) })
             }
+
             "ondemandDash" in videoString -> {
                 val playlistUrl = videoString.extractLink("ondemandDash")
                 playlistUtils.extractFromDash(playlistUrl, videoNameGen = { "Okru:$it".addPrefix(prefix) })
             }
+
             else -> videosFromJson(videoString, prefix, fixQualities)
         }
     }

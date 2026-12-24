@@ -1,9 +1,9 @@
 package eu.kanade.tachiyomi.lib.dailymotionextractor
 
 import aniyomi.lib.hlsdash.HlsDashServer
-import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import keiyoushi.utils.parseAs
@@ -45,9 +45,11 @@ class DailymotionExtractor(private val client: OkHttpClient, private val headers
 
         return when {
             parsed.qualities != null && parsed.error == null -> videosFromDailyResponse(parsed, prefix)
+
             parsed.error?.type == "password_protected" && parsed.id != null -> {
                 videosFromProtectedUrl(url, prefix, parsed.id, htmlString, ts, v1st, baseUrl, password)
             }
+
             else -> emptyList()
         }
     }

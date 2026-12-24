@@ -1,8 +1,6 @@
 package eu.kanade.tachiyomi.animeextension.all.netmirror
 
 import androidx.preference.PreferenceScreen
-import eu.kanade.tachiyomi.lib.cloudflareinterceptor.CloudflareInterceptor
-import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
@@ -11,6 +9,8 @@ import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
+import eu.kanade.tachiyomi.lib.cloudflareinterceptor.CloudflareInterceptor
+import eu.kanade.tachiyomi.lib.playlistutils.PlaylistUtils
 import keiyoushi.annotation.Source
 import keiyoushi.network.get
 import keiyoushi.source.AniSource
@@ -417,6 +417,7 @@ abstract class NetMirror :
                     !body.contains("tray-container") &&
                     !body.contains("<article")
             }
+
             path.endsWith(".php") -> {
                 val body = peekBody(32768).string()
                 header("Content-Type").orEmpty().contains("html", ignoreCase = true) ||
@@ -424,6 +425,7 @@ abstract class NetMirror :
                     body.contains("Invalid User", ignoreCase = true) ||
                     body.contains(NO_SESSION_MARKER)
             }
+
             else -> false
         }
     }

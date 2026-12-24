@@ -230,6 +230,7 @@ class LocalProxy(private val client: OkHttpClient) {
                 val end = endStr.toIntOrNull()
                 if (end != null && end > 0) maxOf(0, size - end)..<size else null
             }
+
             else -> {
                 val start = startStr.toIntOrNull()
                 val end = endStr.toIntOrNull()

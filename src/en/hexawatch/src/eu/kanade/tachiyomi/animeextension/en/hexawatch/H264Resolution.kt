@@ -66,6 +66,7 @@ object H264Resolution {
         r.ue() // log2_max_frame_num_minus4
         when (r.ue()) { // pic_order_cnt_type
             0 -> r.ue()
+
             1 -> {
                 r.bit()
                 r.se()
